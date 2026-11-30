@@ -381,7 +381,7 @@ class ErpFormWidgets {
   /// AntD Status Tag / Badge (Active: #f6ffed green tag / Inactive: #fafafa neutral tag)
   static Widget statusBadge(bool isActive) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: isActive ? const Color(0xFFF6FFED) : const Color(0xFFFAFAFA),
         border: Border.all(
@@ -401,7 +401,7 @@ class ErpFormWidgets {
               color: isActive ? const Color(0xFF52C41A) : const Color(0xFFBFBFBF),
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Text(
             isActive ? 'Active' : 'Inactive',
             style: TextStyle(

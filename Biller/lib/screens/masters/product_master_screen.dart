@@ -18,12 +18,28 @@ class ProductMasterScreen extends StatefulWidget {
 class _ProductMasterScreenState extends State<ProductMasterScreen> {
   final InventoryRepository _repo = InventoryRepository();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _tableHorizontalScroll = ScrollController();
   final NumberFormat _currencyFormatter = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 
   String _searchQuery = '';
   String _categoryFilter = 'All';
   String _stockFilter = 'All';
   String _statusFilter = 'All';
+
+  // Strict Column Dimension Constants (Prevents any layout overflow)
+  static const double colImage = 44.0;
+  static const double colBarcode = 110.0;
+  static const double colCategory = 115.0;
+  static const double colSubcat = 120.0;
+  static const double colUom = 55.0;
+  static const double colCost = 85.0;
+  static const double colSelling = 95.0;
+  static const double colGst = 60.0;
+  static const double colStock = 85.0;
+  static const double colStatus = 95.0;
+  static const double colActions = 80.0;
+  static const double colSpacing = 8.0;
+  static const double minTableWidth = 1220.0;
 
   @override
   void initState() {
@@ -35,6 +51,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
   void dispose() {
     _repo.removeListener(_onRepoChanged);
     _searchController.dispose();
+    _tableHorizontalScroll.dispose();
     super.dispose();
   }
 
@@ -113,10 +130,10 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Bar: Responsive Title & Stats
+            // TOP BAR: Responsive Title & Live Statistics
             LayoutBuilder(
               builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 860;
+                final isCompact = constraints.maxWidth < 1180;
                 final statPills = [
                   _buildStatPill('Total SKUs', '$totalSkus', Icons.inventory_2_outlined),
                   _buildStatPill('Active', '$activeCount', Icons.check_circle_outline),
@@ -187,11 +204,18 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                         ),
                       ],
                     ),
-                    const Spacer(),
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: statPills,
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: statPills,
+                        ),
+                      ),
                     ),
                   ],
                 );
@@ -199,7 +223,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Filter Bar (Responsive, strict 40px height)
+            // FILTER BAR (Responsive, strict 40px height controls)
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
@@ -209,10 +233,10 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final isNarrow = constraints.maxWidth < 900;
+                  final isNarrow = constraints.maxWidth < 980;
                   final filterWidgets = [
                     SizedBox(
-                      width: isNarrow ? (constraints.maxWidth - 20) / 2 : 160,
+                      width: isNarrow ? 150 : 160,
                       child: ErpFormWidgets.dropdownField<String>(
                         value: _categoryFilter,
                         items: [
@@ -225,7 +249,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                       ),
                     ),
                     SizedBox(
-                      width: isNarrow ? (constraints.maxWidth - 20) / 2 : 150,
+                      width: isNarrow ? 140 : 150,
                       child: ErpFormWidgets.dropdownField<String>(
                         value: _stockFilter,
                         items: const [
@@ -238,7 +262,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                       ),
                     ),
                     SizedBox(
-                      width: isNarrow ? (constraints.maxWidth - 20) / 2 : 140,
+                      width: isNarrow ? 130 : 140,
                       child: ErpFormWidgets.dropdownField<String>(
                         value: _statusFilter,
                         items: const [
@@ -305,7 +329,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Enterprise Data Table (Scrollable & Responsive with zero layout overflow)
+            // ENTERPRISE DATA TABLE (Zero Layout Overflow, Visible Horizontal Scrollbar)
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
@@ -315,176 +339,145 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                 ),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final double tableWidth = max(constraints.maxWidth, 1260.0);
-                    return SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: tableWidth,
-                        child: Column(
-                          children: [
-                            // Table Header
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              decoration: const BoxDecoration(
-                                color: AppColors.canvas,
-                                borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
-                                border: Border(bottom: BorderSide(color: AppColors.border)),
-                              ),
-                              child: const Row(
-                                children: [
-                                  SizedBox(width: 46, child: Center(child: Text('IMAGE', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 115, child: Text('BARCODE / SKU', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  Expanded(flex: 3, child: Text('PRODUCT NAME', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  SizedBox(width: 120, child: Text('CATEGORY', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  SizedBox(width: 130, child: Text('SUB-CATEGORY', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  SizedBox(width: 65, child: Text('UOM', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  SizedBox(width: 90, child: Align(alignment: Alignment.centerRight, child: Text('COST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 100, child: Align(alignment: Alignment.centerRight, child: Text('SELLING', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 65, child: Center(child: Text('GST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 80, child: Center(child: Text('STOCK', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 90, child: Center(child: Text('STATUS', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 80, child: Align(alignment: Alignment.centerRight, child: Text('ACTIONS', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                ],
-                              ),
-                            ),
+                    final double tableWidth = max(constraints.maxWidth, minTableWidth);
 
-                            // Table Rows
-                            Expanded(
-                              child: products.isEmpty
-                                  ? Center(
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          const Icon(Icons.inventory_2_outlined, size: 36, color: AppColors.zinc400),
-                                          const SizedBox(height: 8),
-                                          const Text(
-                                            'No products found',
-                                            style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.pitchBlack),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          const Text(
-                                            'Try adjusting search or add a new product above',
-                                            style: TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc500),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  : ListView.separated(
-                                      itemCount: products.length,
-                                      separatorBuilder: (_, index) => const Divider(color: AppColors.border, height: 1),
-                                      itemBuilder: (context, index) {
-                                        final p = products[index];
-                                        final isLowStock = p.stock <= p.reorderLevel && p.stock > 0;
-                                        final isOutOfStock = p.stock <= 0;
+                    return Scrollbar(
+                      controller: _tableHorizontalScroll,
+                      thumbVisibility: true,
+                      trackVisibility: true,
+                      child: SingleChildScrollView(
+                        controller: _tableHorizontalScroll,
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(
+                          width: tableWidth,
+                          child: Column(
+                            children: [
+                              // Table Header
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                decoration: const BoxDecoration(
+                                  color: AppColors.canvas,
+                                  borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+                                  border: Border(bottom: BorderSide(color: AppColors.border)),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    SizedBox(width: colImage, child: Center(child: Text('IMAGE', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colBarcode, child: Text('BARCODE / SKU', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                    SizedBox(width: colSpacing),
+                                    Expanded(flex: 3, child: Text('PRODUCT NAME', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colCategory, child: Text('CATEGORY', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colSubcat, child: Text('SUB-CATEGORY', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colUom, child: Text('UOM', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colCost, child: Align(alignment: Alignment.centerRight, child: Text('COST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colSelling, child: Align(alignment: Alignment.centerRight, child: Text('SELLING', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colGst, child: Center(child: Text('GST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colStock, child: Center(child: Text('STOCK', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colStatus, child: Center(child: Text('STATUS', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                    SizedBox(width: colSpacing),
+                                    SizedBox(width: colActions, child: Align(alignment: Alignment.centerRight, child: Text('ACTIONS', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                  ],
+                                ),
+                              ),
 
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                          color: index.isEven ? AppColors.lightGray : AppColors.canvas.withValues(alpha: 0.5),
-                                          child: Row(
-                                            children: [
-                                              // Thumbnail Image (36x36)
-                                              SizedBox(
-                                                width: 46,
-                                                child: Center(
-                                                  child: Container(
-                                                    width: 36,
-                                                    height: 36,
-                                                    decoration: BoxDecoration(
-                                                      color: AppColors.canvas,
-                                                      borderRadius: BorderRadius.circular(4),
-                                                      border: Border.all(color: AppColors.border),
-                                                    ),
-                                                    clipBehavior: Clip.antiAlias,
-                                                    child: p.imageUrl.isNotEmpty
-                                                        ? Image.network(
-                                                            p.imageUrl,
-                                                            fit: BoxFit.cover,
-                                                            errorBuilder: (context, error, stackTrace) => const Icon(
+                              // Table Rows
+                              Expanded(
+                                child: products.isEmpty
+                                    ? Center(
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            const Icon(Icons.inventory_2_outlined, size: 36, color: AppColors.zinc400),
+                                            const SizedBox(height: 8),
+                                            const Text(
+                                              'No products found',
+                                              style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.pitchBlack),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            const Text(
+                                              'Try adjusting search or add a new product above',
+                                              style: TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc500),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    : ListView.separated(
+                                        itemCount: products.length,
+                                        separatorBuilder: (_, index) => const Divider(color: AppColors.border, height: 1),
+                                        itemBuilder: (context, index) {
+                                          final p = products[index];
+                                          final isLowStock = p.stock <= p.reorderLevel && p.stock > 0;
+                                          final isOutOfStock = p.stock <= 0;
+
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                            color: index.isEven ? AppColors.lightGray : AppColors.canvas.withValues(alpha: 0.5),
+                                            child: Row(
+                                              children: [
+                                                // Thumbnail Image (36x36)
+                                                SizedBox(
+                                                  width: colImage,
+                                                  child: Center(
+                                                    child: Container(
+                                                      width: 36,
+                                                      height: 36,
+                                                      decoration: BoxDecoration(
+                                                        color: AppColors.canvas,
+                                                        borderRadius: BorderRadius.circular(4),
+                                                        border: Border.all(color: AppColors.border),
+                                                      ),
+                                                      clipBehavior: Clip.antiAlias,
+                                                      child: p.imageUrl.isNotEmpty
+                                                          ? Image.network(
+                                                              p.imageUrl,
+                                                              fit: BoxFit.cover,
+                                                              errorBuilder: (context, error, stackTrace) => const Icon(
+                                                                Icons.inventory_2_outlined,
+                                                                size: 16,
+                                                                color: AppColors.zinc400,
+                                                              ),
+                                                            )
+                                                          : const Icon(
                                                               Icons.inventory_2_outlined,
                                                               size: 16,
                                                               color: AppColors.zinc400,
                                                             ),
-                                                          )
-                                                        : const Icon(
-                                                            Icons.inventory_2_outlined,
-                                                            size: 16,
-                                                            color: AppColors.zinc400,
-                                                          ),
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              // SKU / Barcode
-                                              SizedBox(
-                                                width: 115,
-                                                child: Text(
-                                                  p.barcode,
-                                                  style: const TextStyle(
-                                                    fontFamily: 'Poppins',
-                                                    fontWeight: FontWeight.w600,
-                                                    fontSize: 11,
-                                                    color: AppColors.pitchBlack,
-                                                  ),
-                                                ),
-                                              ),
-                                              // Product Name (Expanded flex)
-                                              Expanded(
-                                                flex: 3,
-                                                child: Text(
-                                                  p.name,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    fontFamily: 'Poppins',
-                                                    fontWeight: FontWeight.w600,
-                                                    fontSize: 12,
-                                                    color: AppColors.pitchBlack,
-                                                  ),
-                                                ),
-                                              ),
-                                              // Category
-                                              SizedBox(
-                                                width: 120,
-                                                child: Text(
-                                                  p.category,
-                                                  style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc700),
-                                                ),
-                                              ),
-                                              // Subcategory
-                                              SizedBox(
-                                                width: 130,
-                                                child: Text(
-                                                  p.subcategory.isEmpty ? '—' : p.subcategory,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc600),
-                                                ),
-                                              ),
-                                              // UOM
-                                              SizedBox(
-                                                width: 65,
-                                                child: Text(
-                                                  p.uom,
-                                                  style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc700),
-                                                ),
-                                              ),
-                                              // Cost Price
-                                              SizedBox(
-                                                width: 90,
-                                                child: Align(
-                                                  alignment: Alignment.centerRight,
+                                                const SizedBox(width: colSpacing),
+
+                                                // SKU / Barcode
+                                                SizedBox(
+                                                  width: colBarcode,
                                                   child: Text(
-                                                    _currencyFormatter.format(p.costPrice),
-                                                    style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc600),
+                                                    p.barcode,
+                                                    style: const TextStyle(
+                                                      fontFamily: 'Poppins',
+                                                      fontWeight: FontWeight.w600,
+                                                      fontSize: 11,
+                                                      color: AppColors.pitchBlack,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              // Selling Price (MRP)
-                                              SizedBox(
-                                                width: 100,
-                                                child: Align(
-                                                  alignment: Alignment.centerRight,
+                                                const SizedBox(width: colSpacing),
+
+                                                // Product Name (Expanded flex)
+                                                Expanded(
+                                                  flex: 3,
                                                   child: Text(
-                                                    _currencyFormatter.format(p.price),
+                                                    p.name,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
                                                     style: const TextStyle(
                                                       fontFamily: 'Poppins',
                                                       fontWeight: FontWeight.w600,
@@ -493,94 +486,175 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                              // GST
-                                              SizedBox(
-                                                width: 65,
-                                                child: Center(
-                                                  child: Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: AppColors.canvas,
-                                                      borderRadius: BorderRadius.circular(3),
-                                                      border: Border.all(color: AppColors.border),
-                                                    ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // Category
+                                                SizedBox(
+                                                  width: colCategory,
+                                                  child: Text(
+                                                    p.category,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc700),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // Subcategory
+                                                SizedBox(
+                                                  width: colSubcat,
+                                                  child: Text(
+                                                    p.subcategory.isEmpty ? '—' : p.subcategory,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc600),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // UOM
+                                                SizedBox(
+                                                  width: colUom,
+                                                  child: Text(
+                                                    p.uom,
+                                                    style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc700),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // Cost Price
+                                                SizedBox(
+                                                  width: colCost,
+                                                  child: Align(
+                                                    alignment: Alignment.centerRight,
                                                     child: Text(
-                                                      '${p.gstPercent.toStringAsFixed(0)}%',
-                                                      style: const TextStyle(fontFamily: 'Poppins', fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.pitchBlack),
+                                                      _currencyFormatter.format(p.costPrice),
+                                                      style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc600),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                              // Stock
-                                              SizedBox(
-                                                width: 80,
-                                                child: Center(
-                                                  child: Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: isOutOfStock
-                                                          ? Colors.red.withValues(alpha: 0.15)
-                                                          : (isLowStock ? Colors.orange.withValues(alpha: 0.15) : AppColors.canvas),
-                                                      borderRadius: BorderRadius.circular(3),
-                                                      border: Border.all(
-                                                        color: isOutOfStock
-                                                            ? Colors.red.shade400
-                                                            : (isLowStock ? Colors.orange.shade400 : AppColors.border),
-                                                      ),
-                                                    ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // Selling Price (MRP)
+                                                SizedBox(
+                                                  width: colSelling,
+                                                  child: Align(
+                                                    alignment: Alignment.centerRight,
                                                     child: Text(
-                                                      '${p.stock}',
-                                                      style: TextStyle(
+                                                      _currencyFormatter.format(p.price),
+                                                      style: const TextStyle(
                                                         fontFamily: 'Poppins',
-                                                        fontSize: 11,
                                                         fontWeight: FontWeight.w600,
-                                                        color: isOutOfStock
-                                                            ? Colors.red.shade900
-                                                            : (isLowStock ? Colors.orange.shade900 : AppColors.pitchBlack),
+                                                        fontSize: 12,
+                                                        color: AppColors.pitchBlack,
                                                       ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                              // Status Badge
-                                              SizedBox(
-                                                width: 90,
-                                                child: Center(
-                                                  child: ErpFormWidgets.statusBadge(p.isActive),
-                                                ),
-                                              ),
-                                              // Actions
-                                              SizedBox(
-                                                width: 80,
-                                                child: Row(
-                                                  mainAxisAlignment: MainAxisAlignment.end,
-                                                  children: [
-                                                    IconButton(
-                                                      icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.zinc700),
-                                                      tooltip: 'Edit Product',
-                                                      onPressed: () => _openProductForm(p),
-                                                      padding: EdgeInsets.zero,
-                                                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                                const SizedBox(width: colSpacing),
+
+                                                // GST
+                                                SizedBox(
+                                                  width: colGst,
+                                                  child: Center(
+                                                    child: Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: AppColors.canvas,
+                                                        borderRadius: BorderRadius.circular(3),
+                                                        border: Border.all(color: AppColors.border),
+                                                      ),
+                                                      child: Text(
+                                                        '${p.gstPercent.toStringAsFixed(0)}%',
+                                                        style: const TextStyle(fontFamily: 'Poppins', fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.pitchBlack),
+                                                      ),
                                                     ),
-                                                    const SizedBox(width: 4),
-                                                    IconButton(
-                                                      icon: const Icon(Icons.delete_outline, size: 16, color: Colors.redAccent),
-                                                      tooltip: 'Delete Product',
-                                                      onPressed: () => _confirmDelete(p),
-                                                      padding: EdgeInsets.zero,
-                                                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                                                    ),
-                                                  ],
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
-                                    ),
-                            ),
-                          ],
+                                                const SizedBox(width: colSpacing),
+
+                                                // Stock
+                                                SizedBox(
+                                                  width: colStock,
+                                                  child: Center(
+                                                    child: Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: isOutOfStock
+                                                            ? const Color(0xFFFFF1F0)
+                                                            : (isLowStock ? const Color(0xFFFFFBE6) : const Color(0xFFF6FFED)),
+                                                        borderRadius: BorderRadius.circular(3),
+                                                        border: Border.all(
+                                                          color: isOutOfStock
+                                                              ? const Color(0xFFFFA39E)
+                                                              : (isLowStock ? const Color(0xFFFFE58F) : const Color(0xFFB7EB8F)),
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        isOutOfStock ? '0 (Out)' : (isLowStock ? '${p.stock} (Low)' : '${p.stock}'),
+                                                        style: TextStyle(
+                                                          fontFamily: 'Poppins',
+                                                          fontSize: 11,
+                                                          fontWeight: FontWeight.w600,
+                                                          color: isOutOfStock
+                                                              ? const Color(0xFFCF1322)
+                                                              : (isLowStock ? const Color(0xFFD46B08) : const Color(0xFF389E0D)),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // Status Badge
+                                                SizedBox(
+                                                  width: colStatus,
+                                                  child: Center(
+                                                    child: ErpFormWidgets.statusBadge(p.isActive),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: colSpacing),
+
+                                                // Actions
+                                                SizedBox(
+                                                  width: colActions,
+                                                  child: Row(
+                                                    mainAxisAlignment: MainAxisAlignment.end,
+                                                    children: [
+                                                      SizedBox(
+                                                        width: 32,
+                                                        height: 32,
+                                                        child: IconButton(
+                                                          icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.zinc700),
+                                                          tooltip: 'Edit Product',
+                                                          onPressed: () => _openProductForm(p),
+                                                          padding: EdgeInsets.zero,
+                                                          visualDensity: VisualDensity.compact,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      SizedBox(
+                                                        width: 32,
+                                                        height: 32,
+                                                        child: IconButton(
+                                                          icon: const Icon(Icons.delete_outline, size: 16, color: Colors.redAccent),
+                                                          tooltip: 'Delete Product',
+                                                          onPressed: () => _confirmDelete(p),
+                                                          padding: EdgeInsets.zero,
+                                                          visualDensity: VisualDensity.compact,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
