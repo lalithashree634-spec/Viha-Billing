@@ -23,6 +23,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
   String _searchQuery = '';
   String _categoryFilter = 'All';
   String _stockFilter = 'All';
+  String _statusFilter = 'All';
 
   @override
   void initState() {
@@ -43,17 +44,26 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
 
   List<Product> get _filteredProducts {
     return _repo.products.where((p) {
-      final matchesSearch = p.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          p.barcode.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          p.category.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          p.subcategory.toLowerCase().contains(_searchQuery.toLowerCase());
+      final query = _searchQuery.trim().toLowerCase();
+      final matchesSearch = query.isEmpty ||
+          p.name.toLowerCase().contains(query) ||
+          p.barcode.toLowerCase().contains(query) ||
+          p.category.toLowerCase().contains(query) ||
+          p.subcategory.toLowerCase().contains(query) ||
+          p.hsnCode.toLowerCase().contains(query);
+
       final matchesCategory = _categoryFilter == 'All' || p.category.toLowerCase() == _categoryFilter.toLowerCase();
+
       final matchesStock = _stockFilter == 'All' ||
           (_stockFilter == 'In Stock' && p.stock > p.reorderLevel) ||
           (_stockFilter == 'Low Stock' && p.stock <= p.reorderLevel && p.stock > 0) ||
           (_stockFilter == 'Out of Stock' && p.stock <= 0);
 
-      return matchesSearch && matchesCategory && matchesStock;
+      final matchesStatus = _statusFilter == 'All' ||
+          (_statusFilter == 'Active' && p.isActive) ||
+          (_statusFilter == 'Inactive' && !p.isActive);
+
+      return matchesSearch && matchesCategory && matchesStock && matchesStatus;
     }).toList();
   }
 
@@ -91,8 +101,10 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
   Widget build(BuildContext context) {
     final products = _filteredProducts;
     final totalSkus = _repo.products.length;
+    final activeCount = _repo.products.where((p) => p.isActive).length;
     final inStockCount = _repo.products.where((p) => p.stock > p.reorderLevel).length;
-    final lowStockCount = _repo.products.where((p) => p.stock <= p.reorderLevel).length;
+    final lowStockCount = _repo.products.where((p) => p.stock <= p.reorderLevel && p.stock > 0).length;
+    final outOfStockCount = _repo.products.where((p) => p.stock <= 0).length;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -104,7 +116,22 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
             // Top Bar: Responsive Title & Stats
             LayoutBuilder(
               builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 800;
+                final isCompact = constraints.maxWidth < 860;
+                final statPills = [
+                  _buildStatPill('Total SKUs', '$totalSkus', Icons.inventory_2_outlined),
+                  _buildStatPill('Active', '$activeCount', Icons.check_circle_outline),
+                  _buildStatPill('In Stock', '$inStockCount', Icons.inventory_outlined),
+                  if (lowStockCount > 0)
+                    _buildStatPill('Low Stock', '$lowStockCount', Icons.warning_amber_outlined, isAlert: true),
+                  if (outOfStockCount > 0)
+                    _buildStatPill('Out of Stock', '$outOfStockCount', Icons.error_outline, isDanger: true),
+                  ErpFormWidgets.primaryButton(
+                    onPressed: () => _openProductForm(),
+                    text: 'Add Product',
+                    icon: Icons.add,
+                  ),
+                ];
+
                 if (isCompact) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,16 +158,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _buildStatPill('Total SKUs', '$totalSkus', Icons.inventory_2_outlined),
-                          _buildStatPill('In Stock', '$inStockCount', Icons.check_circle_outline),
-                          _buildStatPill('Low Stock', '$lowStockCount', Icons.warning_amber_outlined, isAlert: lowStockCount > 0),
-                          ErpFormWidgets.primaryButton(
-                            onPressed: () => _openProductForm(),
-                            text: 'Add Product',
-                            icon: Icons.add,
-                          ),
-                        ],
+                        children: statPills,
                       ),
                     ],
                   );
@@ -170,16 +188,10 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                       ],
                     ),
                     const Spacer(),
-                    _buildStatPill('Total SKUs', '$totalSkus', Icons.inventory_2_outlined),
-                    const SizedBox(width: 8),
-                    _buildStatPill('In Stock', '$inStockCount', Icons.check_circle_outline),
-                    const SizedBox(width: 8),
-                    _buildStatPill('Low Stock', '$lowStockCount', Icons.warning_amber_outlined, isAlert: lowStockCount > 0),
-                    const SizedBox(width: 16),
-                    ErpFormWidgets.primaryButton(
-                      onPressed: () => _openProductForm(),
-                      text: 'Add Product',
-                      icon: Icons.add,
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: statPills,
                     ),
                   ],
                 );
@@ -187,7 +199,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Filter Bar (Responsive, strict 35px height)
+            // Filter Bar (Responsive, strict 40px height)
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
@@ -197,8 +209,62 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final isCompact = constraints.maxWidth < 750;
-                  if (isCompact) {
+                  final isNarrow = constraints.maxWidth < 900;
+                  final filterWidgets = [
+                    SizedBox(
+                      width: isNarrow ? (constraints.maxWidth - 20) / 2 : 160,
+                      child: ErpFormWidgets.dropdownField<String>(
+                        value: _categoryFilter,
+                        items: [
+                          const DropdownMenuItem(value: 'All', child: Text('Category: All')),
+                          ..._repo.categories.map(
+                            (c) => DropdownMenuItem(value: c.name, child: Text(c.name)),
+                          ),
+                        ],
+                        onChanged: (val) => setState(() => _categoryFilter = val ?? 'All'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: isNarrow ? (constraints.maxWidth - 20) / 2 : 150,
+                      child: ErpFormWidgets.dropdownField<String>(
+                        value: _stockFilter,
+                        items: const [
+                          DropdownMenuItem(value: 'All', child: Text('Stock: All')),
+                          DropdownMenuItem(value: 'In Stock', child: Text('In Stock')),
+                          DropdownMenuItem(value: 'Low Stock', child: Text('Low Stock Alert')),
+                          DropdownMenuItem(value: 'Out of Stock', child: Text('Out of Stock')),
+                        ],
+                        onChanged: (val) => setState(() => _stockFilter = val ?? 'All'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: isNarrow ? (constraints.maxWidth - 20) / 2 : 140,
+                      child: ErpFormWidgets.dropdownField<String>(
+                        value: _statusFilter,
+                        items: const [
+                          DropdownMenuItem(value: 'All', child: Text('Status: All')),
+                          DropdownMenuItem(value: 'Active', child: Text('Status: Active')),
+                          DropdownMenuItem(value: 'Inactive', child: Text('Status: Inactive')),
+                        ],
+                        onChanged: (val) => setState(() => _statusFilter = val ?? 'All'),
+                      ),
+                    ),
+                    ErpFormWidgets.secondaryButton(
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() {
+                          _searchQuery = '';
+                          _categoryFilter = 'All';
+                          _stockFilter = 'All';
+                          _statusFilter = 'All';
+                        });
+                      },
+                      text: 'Reset',
+                      icon: Icons.refresh,
+                    ),
+                  ];
+
+                  if (isNarrow) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -212,55 +278,17 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
-                          children: [
-                            SizedBox(
-                              width: 160,
-                              child: ErpFormWidgets.dropdownField<String>(
-                                value: _categoryFilter,
-                                items: [
-                                  const DropdownMenuItem(value: 'All', child: Text('Category: All')),
-                                  ..._repo.categories.map(
-                                    (c) => DropdownMenuItem(value: c.name, child: Text(c.name)),
-                                  ),
-                                ],
-                                onChanged: (val) => setState(() => _categoryFilter = val ?? 'All'),
-                              ),
-                            ),
-                            SizedBox(
-                              width: 150,
-                              child: ErpFormWidgets.dropdownField<String>(
-                                value: _stockFilter,
-                                items: const [
-                                  DropdownMenuItem(value: 'All', child: Text('Stock: All')),
-                                  DropdownMenuItem(value: 'In Stock', child: Text('In Stock')),
-                                  DropdownMenuItem(value: 'Low Stock', child: Text('Low Stock Alert')),
-                                  DropdownMenuItem(value: 'Out of Stock', child: Text('Out of Stock')),
-                                ],
-                                onChanged: (val) => setState(() => _stockFilter = val ?? 'All'),
-                              ),
-                            ),
-                            ErpFormWidgets.secondaryButton(
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {
-                                  _searchQuery = '';
-                                  _categoryFilter = 'All';
-                                  _stockFilter = 'All';
-                                });
-                              },
-                              text: 'Reset',
-                              icon: Icons.refresh,
-                            ),
-                          ],
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: filterWidgets,
                         ),
                       ],
                     );
                   }
+
                   return Row(
                     children: [
-                      // Search Input (35px)
+                      // Search Input (Expanded)
                       Expanded(
-                        flex: 3,
                         child: ErpFormWidgets.textField(
                           controller: _searchController,
                           hintText: 'Search by SKU, barcode, product name or sub-category...',
@@ -269,52 +297,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-
-                      // Category Filter Dropdown (35px)
-                      SizedBox(
-                        width: 160,
-                        child: ErpFormWidgets.dropdownField<String>(
-                          value: _categoryFilter,
-                          items: [
-                            const DropdownMenuItem(value: 'All', child: Text('Category: All')),
-                            ..._repo.categories.map(
-                              (c) => DropdownMenuItem(value: c.name, child: Text(c.name)),
-                            ),
-                          ],
-                          onChanged: (val) => setState(() => _categoryFilter = val ?? 'All'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-
-                      // Stock Level Filter (35px)
-                      SizedBox(
-                        width: 150,
-                        child: ErpFormWidgets.dropdownField<String>(
-                          value: _stockFilter,
-                          items: const [
-                            DropdownMenuItem(value: 'All', child: Text('Stock: All')),
-                            DropdownMenuItem(value: 'In Stock', child: Text('In Stock')),
-                            DropdownMenuItem(value: 'Low Stock', child: Text('Low Stock Alert')),
-                            DropdownMenuItem(value: 'Out of Stock', child: Text('Out of Stock')),
-                          ],
-                          onChanged: (val) => setState(() => _stockFilter = val ?? 'All'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-
-                      // Reset Button (35px)
-                      ErpFormWidgets.secondaryButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {
-                            _searchQuery = '';
-                            _categoryFilter = 'All';
-                            _stockFilter = 'All';
-                          });
-                        },
-                        text: 'Reset',
-                        icon: Icons.refresh,
-                      ),
+                      ...filterWidgets.expand((w) => [w, const SizedBox(width: 8)]).take(filterWidgets.length * 2 - 1),
                     ],
                   );
                 },
@@ -322,7 +305,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Enterprise Data Table (Horizontally Scrollable & Responsive)
+            // Enterprise Data Table (Scrollable & Responsive with zero layout overflow)
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
@@ -332,7 +315,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                 ),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final double tableWidth = max(constraints.maxWidth, 1100.0);
+                    final double tableWidth = max(constraints.maxWidth, 1260.0);
                     return SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: SizedBox(
@@ -349,16 +332,17 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                               ),
                               child: const Row(
                                 children: [
-                                  SizedBox(width: 44, child: Center(child: Text('IMAGE', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 105, child: Text('BARCODE / SKU', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  SizedBox(width: 220, child: Text('PRODUCT NAME', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                  SizedBox(width: 46, child: Center(child: Text('IMAGE', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                  SizedBox(width: 115, child: Text('BARCODE / SKU', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                  Expanded(flex: 3, child: Text('PRODUCT NAME', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
                                   SizedBox(width: 120, child: Text('CATEGORY', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
                                   SizedBox(width: 130, child: Text('SUB-CATEGORY', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
-                                  SizedBox(width: 60, child: Text('UOM', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
+                                  SizedBox(width: 65, child: Text('UOM', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700))),
                                   SizedBox(width: 90, child: Align(alignment: Alignment.centerRight, child: Text('COST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
                                   SizedBox(width: 100, child: Align(alignment: Alignment.centerRight, child: Text('SELLING', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
-                                  SizedBox(width: 70, child: Center(child: Text('GST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                  SizedBox(width: 65, child: Center(child: Text('GST', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
                                   SizedBox(width: 80, child: Center(child: Text('STOCK', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
+                                  SizedBox(width: 90, child: Center(child: Text('STATUS', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
                                   SizedBox(width: 80, child: Align(alignment: Alignment.centerRight, child: Text('ACTIONS', style: TextStyle(fontFamily: 'Poppins', fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.zinc700)))),
                                 ],
                               ),
@@ -390,20 +374,21 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                       separatorBuilder: (_, index) => const Divider(color: AppColors.border, height: 1),
                                       itemBuilder: (context, index) {
                                         final p = products[index];
-                                        final isLowStock = p.stock <= p.reorderLevel;
+                                        final isLowStock = p.stock <= p.reorderLevel && p.stock > 0;
+                                        final isOutOfStock = p.stock <= 0;
 
                                         return Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                           color: index.isEven ? AppColors.lightGray : AppColors.canvas.withValues(alpha: 0.5),
                                           child: Row(
                                             children: [
-                                              // Thumbnail Image (32x32)
+                                              // Thumbnail Image (36x36)
                                               SizedBox(
-                                                width: 44,
+                                                width: 46,
                                                 child: Center(
                                                   child: Container(
-                                                    width: 32,
-                                                    height: 32,
+                                                    width: 36,
+                                                    height: 36,
                                                     decoration: BoxDecoration(
                                                       color: AppColors.canvas,
                                                       borderRadius: BorderRadius.circular(4),
@@ -416,21 +401,21 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                                             fit: BoxFit.cover,
                                                             errorBuilder: (context, error, stackTrace) => const Icon(
                                                               Icons.inventory_2_outlined,
-                                                              size: 15,
+                                                              size: 16,
                                                               color: AppColors.zinc400,
                                                             ),
                                                           )
                                                         : const Icon(
                                                             Icons.inventory_2_outlined,
-                                                            size: 15,
+                                                            size: 16,
                                                             color: AppColors.zinc400,
                                                           ),
                                                   ),
                                                 ),
                                               ),
-                                              // SKU
+                                              // SKU / Barcode
                                               SizedBox(
-                                                width: 105,
+                                                width: 115,
                                                 child: Text(
                                                   p.barcode,
                                                   style: const TextStyle(
@@ -441,9 +426,9 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                                   ),
                                                 ),
                                               ),
-                                              // Product Name
-                                              SizedBox(
-                                                width: 220,
+                                              // Product Name (Expanded flex)
+                                              Expanded(
+                                                flex: 3,
                                                 child: Text(
                                                   p.name,
                                                   maxLines: 1,
@@ -476,7 +461,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                               ),
                                               // UOM
                                               SizedBox(
-                                                width: 60,
+                                                width: 65,
                                                 child: Text(
                                                   p.uom,
                                                   style: const TextStyle(fontFamily: 'Poppins', fontSize: 11, color: AppColors.zinc700),
@@ -511,7 +496,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                               ),
                                               // GST
                                               SizedBox(
-                                                width: 70,
+                                                width: 65,
                                                 child: Center(
                                                   child: Container(
                                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -534,10 +519,14 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                                   child: Container(
                                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                     decoration: BoxDecoration(
-                                                      color: isLowStock ? Colors.red.withValues(alpha: 0.12) : AppColors.canvas,
+                                                      color: isOutOfStock
+                                                          ? Colors.red.withValues(alpha: 0.15)
+                                                          : (isLowStock ? Colors.orange.withValues(alpha: 0.15) : AppColors.canvas),
                                                       borderRadius: BorderRadius.circular(3),
                                                       border: Border.all(
-                                                        color: isLowStock ? Colors.red.shade400 : AppColors.border,
+                                                        color: isOutOfStock
+                                                            ? Colors.red.shade400
+                                                            : (isLowStock ? Colors.orange.shade400 : AppColors.border),
                                                       ),
                                                     ),
                                                     child: Text(
@@ -546,10 +535,19 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                                         fontFamily: 'Poppins',
                                                         fontSize: 11,
                                                         fontWeight: FontWeight.w600,
-                                                        color: isLowStock ? Colors.red.shade800 : AppColors.pitchBlack,
+                                                        color: isOutOfStock
+                                                            ? Colors.red.shade900
+                                                            : (isLowStock ? Colors.orange.shade900 : AppColors.pitchBlack),
                                                       ),
                                                     ),
                                                   ),
+                                                ),
+                                              ),
+                                              // Status Badge
+                                              SizedBox(
+                                                width: 90,
+                                                child: Center(
+                                                  child: ErpFormWidgets.statusBadge(p.isActive),
                                                 ),
                                               ),
                                               // Actions
@@ -596,22 +594,42 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
     );
   }
 
-  Widget _buildStatPill(String title, String count, IconData icon, {bool isAlert = false}) {
+  Widget _buildStatPill(String title, String count, IconData icon, {bool isAlert = false, bool isDanger = false}) {
+    Color bg = AppColors.lightGray;
+    Color border = AppColors.border;
+    Color iconColor = AppColors.zinc600;
+    Color titleColor = AppColors.zinc600;
+    Color countColor = AppColors.pitchBlack;
+
+    if (isDanger) {
+      bg = Colors.red.withValues(alpha: 0.10);
+      border = Colors.red.shade300;
+      iconColor = Colors.red.shade700;
+      titleColor = Colors.red.shade800;
+      countColor = Colors.red.shade900;
+    } else if (isAlert) {
+      bg = Colors.orange.withValues(alpha: 0.10);
+      border = Colors.orange.shade300;
+      iconColor = Colors.orange.shade700;
+      titleColor = Colors.orange.shade800;
+      countColor = Colors.orange.shade900;
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: isAlert ? Colors.red.withValues(alpha: 0.08) : AppColors.lightGray,
+        color: bg,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: isAlert ? Colors.red.shade400 : AppColors.border),
+        border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: isAlert ? Colors.red.shade700 : AppColors.zinc600),
+          Icon(icon, size: 14, color: iconColor),
           const SizedBox(width: 6),
           Text(
             '$title: ',
-            style: TextStyle(fontFamily: 'Poppins', fontSize: 11, color: isAlert ? Colors.red.shade800 : AppColors.zinc600),
+            style: TextStyle(fontFamily: 'Poppins', fontSize: 11, color: titleColor),
           ),
           Text(
             count,
@@ -619,7 +637,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
               fontFamily: 'Poppins',
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: isAlert ? Colors.red.shade900 : AppColors.pitchBlack,
+              color: countColor,
             ),
           ),
         ],
@@ -629,7 +647,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
 }
 
 /// Comprehensive Product Form Dialog (Width 680px)
-/// Strict 35px height for all inputs, dropdowns, and buttons
+/// Strict 40px height for all inputs, dropdowns, and buttons with AntD v5 architecture
 class _ProductFormDialog extends StatefulWidget {
   final Product? product;
   final InventoryRepository repo;
@@ -684,7 +702,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
     if (isEdit && p.subcategory.isNotEmpty && subcats.any((s) => s.name == p.subcategory)) {
       _selectedSubcategory = p.subcategory;
     } else {
-      _selectedSubcategory = subcats.isNotEmpty ? subcats.first.name : null;
+      _selectedSubcategory = subcats.isNotEmpty ? subcats.first.name : '';
     }
 
     _selectedUom = isEdit ? p.uom : 'Pcs';
@@ -710,9 +728,12 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
     setState(() {
       _selectedCategory = newCategory;
       final subcats = widget.repo.getSubcategoriesForCategory(newCategory);
-      _selectedSubcategory = subcats.isNotEmpty ? subcats.first.name : null;
+      _selectedSubcategory = subcats.isNotEmpty ? subcats.first.name : '';
 
-      final cat = widget.repo.categories.firstWhere((c) => c.name == newCategory);
+      final cat = widget.repo.categories.firstWhere(
+        (c) => c.name == newCategory,
+        orElse: () => widget.repo.categories.first,
+      );
       _selectedGst = cat.gstPercent;
       if (cat.hsnCode.isNotEmpty && _hsnController.text.isEmpty) {
         _hsnController.text = cat.hsnCode;
@@ -746,6 +767,11 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
 
     if (price <= 0) {
       AntdMessage.error(context, 'Selling Price must be greater than zero');
+      return;
+    }
+
+    if (cost < 0) {
+      AntdMessage.error(context, 'Cost Price cannot be negative');
       return;
     }
 
@@ -805,503 +831,378 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
 
     final cost = double.tryParse(_costPriceController.text) ?? 0.0;
     final selling = double.tryParse(_sellingPriceController.text) ?? 0.0;
-    final marginPercent = cost > 0 ? (((selling - cost) / cost) * 100) : 0.0;
+    final profit = selling - cost;
+    final marginPercent = selling > 0 ? ((profit / selling) * 100) : 0.0;
+    final markupPercent = cost > 0 ? ((profit / cost) * 100) : 0.0;
 
     return AntdModal(
       title: isEdit ? 'Edit Product Master' : 'New Product Master',
       titleIcon: Icons.inventory_2_outlined,
       maxWidth: 680,
-      content: LayoutBuilder(
-                  builder: (context, formConstraints) {
-                    final isNarrow = formConstraints.maxWidth < 520;
+      content: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // SECTION 1: Item Identification
+            _buildSectionHeader('Item Identification & Taxonomy'),
+            const SizedBox(height: 10),
 
-                    return SingleChildScrollView(
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // SECTION 1: Item Identification
-                            _buildSectionHeader('Item Identification & Taxonomy'),
-                            const SizedBox(height: 8),
+            // Product Name
+            ErpFormWidgets.textField(
+              controller: _nameController,
+              label: 'Product Name',
+              hintText: 'e.g. Artisan Filter Coffee (250g)',
+              isRequired: true,
+            ),
+            const SizedBox(height: 12),
 
-                            Row(
-                              children: [
-                                // Product Name (35px)
-                                Expanded(
-                                  flex: 3,
-                                  child: ErpFormWidgets.textField(
-                                    controller: _nameController,
-                                    label: 'Product Name',
-                                    hintText: 'e.g. Artisan Filter Coffee (250g)',
-                                    isRequired: true,
-                                  ),
+            // Barcode & UOM
+            Row(
+              children: [
+                // Barcode / SKU with 40px Auto-generate Button
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Text(
+                            'Barcode / SKU',
+                            style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF1F1F1F)),
+                          ),
+                          Text(' *', style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFF4D4F))),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 40,
+                              child: TextField(
+                                controller: _barcodeController,
+                                textAlignVertical: TextAlignVertical.center,
+                                style: const TextStyle(fontFamily: 'Poppins', fontSize: 13, fontWeight: FontWeight.w400, color: Color(0xFF1F1F1F)),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  hintText: '8901234...',
+                                  hintStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 13, color: Color(0xFFBFBFBF)),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                                  constraints: const BoxConstraints(minHeight: 40, maxHeight: 40),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: Color(0xFFD9D9D9), width: 1)),
+                                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: Color(0xFFD9D9D9), width: 1)),
+                                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppColors.pitchBlack, width: 1.5)),
                                 ),
-                                const SizedBox(width: 12),
-                                // Barcode / SKU (Strict 40px AntD Input) with Generate Button
-                                Expanded(
-                                  flex: 2,
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Row(
-                                        children: [
-                                          Text(
-                                            'Barcode / SKU',
-                                            style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF1F1F1F)),
-                                          ),
-                                          Text(' *', style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFF4D4F))),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      SizedBox(
-                                        height: 40,
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: TextField(
-                                                controller: _barcodeController,
-                                                textAlignVertical: TextAlignVertical.center,
-                                                style: const TextStyle(fontFamily: 'Poppins', fontSize: 13, fontWeight: FontWeight.w400, color: Color(0xFF1F1F1F)),
-                                                decoration: InputDecoration(
-                                                  isDense: true,
-                                                  hintText: '8901234...',
-                                                  hintStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 13, color: Color(0xFFBFBFBF)),
-                                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                                                  constraints: const BoxConstraints(minHeight: 40, maxHeight: 40),
-                                                  filled: true,
-                                                  fillColor: Colors.white,
-                                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: Color(0xFFD9D9D9), width: 1)),
-                                                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: Color(0xFFD9D9D9), width: 1)),
-                                                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppColors.pitchBlack, width: 1.5)),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            // Quick Generate Button (Strict 40px)
-                                            SizedBox(
-                                              height: 40,
-                                              width: 40,
-                                              child: OutlinedButton(
-                                                style: OutlinedButton.styleFrom(
-                                                  backgroundColor: Colors.white,
-                                                  foregroundColor: const Color(0xFF1F1F1F),
-                                                  side: const BorderSide(color: Color(0xFFD9D9D9), width: 1),
-                                                  padding: EdgeInsets.zero,
-                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                ),
-                                                onPressed: _generateBarcode,
-                                                child: const Icon(Icons.qr_code_rounded, size: 18, color: Color(0xFF595959)),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                            const SizedBox(height: 12),
-
-                            Row(
-                              children: [
-                                // Category (35px)
-                                Expanded(
-                                  child: ErpFormWidgets.dropdownField<String>(
-                                    label: 'Category',
-                                    value: _selectedCategory,
-                                    isRequired: true,
-                                    items: widget.repo.categories
-                                        .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
-                                        .toList(),
-                                    onChanged: _onCategoryChanged,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                // Sub-Category (35px)
-                                Expanded(
-                                  child: ErpFormWidgets.dropdownField<String>(
-                                    label: 'Sub-Category',
-                                    value: _selectedSubcategory,
-                                    hintText: currentSubcats.isEmpty ? 'No sub-categories' : 'Select sub-category',
-                                    items: currentSubcats
-                                        .map((s) => DropdownMenuItem(value: s.name, child: Text(s.name)))
-                                        .toList(),
-                                    onChanged: (val) => setState(() => _selectedSubcategory = val),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                // UOM (35px)
-                                SizedBox(
-                                  width: 110,
-                                  child: ErpFormWidgets.dropdownField<String>(
-                                    label: 'UOM (Unit)',
-                                    value: _selectedUom,
-                                    items: _uomOptions
-                                        .map((u) => DropdownMenuItem(value: u, child: Text(u)))
-                                        .toList(),
-                                    onChanged: (val) {
-                                      if (val != null) setState(() => _selectedUom = val);
-                                    },
-                                  ),
-                                ),
-                              ],
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 40,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: const Color(0xFF1F1F1F),
+                                side: const BorderSide(color: Color(0xFFD9D9D9), width: 1),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                              ),
+                              onPressed: _generateBarcode,
+                              icon: const Icon(Icons.qr_code_rounded, size: 16, color: Color(0xFF595959)),
+                              label: const Text('Generate', style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500)),
                             ),
-                            const SizedBox(height: 18),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // UOM Dropdown
+                Expanded(
+                  flex: 2,
+                  child: ErpFormWidgets.dropdownField<String>(
+                    label: 'UOM (Unit)',
+                    value: _selectedUom,
+                    items: _uomOptions
+                        .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedUom = val);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
 
-                            // SECTION: Product Image
-                            _buildSectionHeader('Product Image & Visuals'),
-                            const SizedBox(height: 8),
+            // Category & Subcategory
+            Row(
+              children: [
+                // Category
+                Expanded(
+                  child: ErpFormWidgets.dropdownField<String>(
+                    label: 'Category',
+                    value: _selectedCategory,
+                    isRequired: true,
+                    items: widget.repo.categories
+                        .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
+                        .toList(),
+                    onChanged: _onCategoryChanged,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // Sub-Category
+                Expanded(
+                  child: ErpFormWidgets.dropdownField<String>(
+                    label: 'Sub-Category',
+                    value: _selectedSubcategory,
+                    hintText: currentSubcats.isEmpty ? 'None (No sub-categories)' : 'Select sub-category',
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('None (General)')),
+                      ...currentSubcats.map((s) => DropdownMenuItem(value: s.name, child: Text(s.name))),
+                    ],
+                    onChanged: (val) => setState(() => _selectedSubcategory = val),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
 
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Live Preview Box (64x64)
-                                Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.canvas,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: AppColors.border),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: _imageUrlController.text.trim().isNotEmpty
-                                    ? Image.network(
-                                        _imageUrlController.text.trim(),
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (context, error, stackTrace) => const Center(
-                                          child: Icon(Icons.broken_image_outlined, size: 20, color: AppColors.zinc400),
-                                        ),
-                                        loadingBuilder: (ctx, child, progress) {
-                                          if (progress == null) return child;
-                                          return const Center(
-                                            child: SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.pitchBlack),
-                                            ),
-                                          );
-                                        },
-                                      )
-                                    : const Center(
-                                        child: Icon(Icons.image_outlined, size: 22, color: AppColors.zinc400),
-                                      ),
-                                ),
-                                const SizedBox(width: 12),
-                                // Image URL input & Quick Presets
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      ErpFormWidgets.textField(
-                                        controller: _imageUrlController,
-                                        label: 'Image URL',
-                                        hintText: 'https://images.unsplash.com/... or paste web image link',
-                                        prefixIcon: Icons.link_rounded,
-                                        onChanged: (_) => setState(() {}),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          _buildPresetChip('Coffee', 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&q=80'),
-                                          _buildPresetChip('Tea', 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=400&q=80'),
-                                          _buildPresetChip('Bread', 'https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400&q=80'),
-                                          _buildPresetChip('Pastry', 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=400&q=80'),
-                                          _buildPresetChip('Ghee', 'https://images.unsplash.com/photo-1589927986089-35812388d1f4?w=400&q=80'),
-                                          _buildPresetChip('Nuts', 'https://images.unsplash.com/photo-1508746829417-e6f548d8d6ed?w=400&q=80'),
-                                          _buildPresetChip('Spices', 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=400&q=80'),
-                                          _buildPresetChip('Oil', 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400&q=80'),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 18),
+            // SECTION 2: Product Image & Visuals
+            _buildSectionHeader('Product Image & Visuals'),
+            const SizedBox(height: 10),
 
-                            // SECTION 2: Pricing & Taxation
-                            _buildSectionHeader('Pricing, Margin & GST Taxation'),
-                            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Live Preview Box (68x68)
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: AppColors.canvas,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _imageUrlController.text.trim().isNotEmpty
+                      ? Image.network(
+                          _imageUrlController.text.trim(),
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => const Center(
+                            child: Icon(Icons.broken_image_outlined, size: 22, color: AppColors.zinc400),
+                          ),
+                          loadingBuilder: (ctx, child, progress) {
+                            if (progress == null) return child;
+                            return const Center(
+                              child: SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.pitchBlack),
+                              ),
+                            );
+                          },
+                        )
+                      : const Center(
+                          child: Icon(Icons.image_outlined, size: 24, color: AppColors.zinc400),
+                        ),
+                ),
+                const SizedBox(width: 12),
+                // Image URL input & Quick Presets
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ErpFormWidgets.textField(
+                        controller: _imageUrlController,
+                        label: 'Image URL',
+                        hintText: 'https://images.unsplash.com/... or click a preset below',
+                        prefixIcon: Icons.link_rounded,
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _buildPresetChip('Coffee', 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Tea', 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Bread', 'https://images.unsplash.com/photo-1509440159596-0249088772ff?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Pastry', 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Ghee', 'https://images.unsplash.com/photo-1589985270826-4b7bb135bc9d?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Almonds', 'https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Cookies', 'https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Spices', 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=260&auto=format&fit=crop&q=65'),
+                          _buildPresetChip('Oil', 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=260&auto=format&fit=crop&q=65'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
 
-                            if (isNarrow) ...[
-                              Row(
-                                children: [
-                                  // Cost Price (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _costPriceController,
-                                      label: 'Cost Price (₹)',
-                                      hintText: '0.00',
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      onChanged: (_) => setState(() {}),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Selling Price (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _sellingPriceController,
-                                      label: 'Selling Price / MRP (₹)',
-                                      hintText: '0.00',
-                                      isRequired: true,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      onChanged: (_) => setState(() {}),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  // GST Slab (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.dropdownField<double>(
-                                      label: 'GST Slab',
-                                      value: _selectedGst,
-                                      items: const [
-                                        DropdownMenuItem(value: 0.0, child: Text('0% (Exempt)')),
-                                        DropdownMenuItem(value: 5.0, child: Text('5% GST')),
-                                        DropdownMenuItem(value: 12.0, child: Text('12% GST')),
-                                        DropdownMenuItem(value: 18.0, child: Text('18% GST')),
-                                        DropdownMenuItem(value: 28.0, child: Text('28% Luxury')),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) setState(() => _selectedGst = val);
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Margin Pill Indicator (35px)
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          'Gross Margin',
-                                          style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF1F1F1F)),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          height: 40,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                                          decoration: BoxDecoration(
-                                            color: marginPercent > 0 ? const Color(0xFFF6FFED) : Colors.white,
-                                            border: Border.all(color: marginPercent > 0 ? const Color(0xFFB7EB8F) : const Color(0xFFD9D9D9), width: 1),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            '${marginPercent.toStringAsFixed(1)}% markup',
-                                            style: TextStyle(
-                                              fontFamily: 'Poppins',
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                              color: marginPercent > 0 ? const Color(0xFF389E0D) : const Color(0xFF8C8C8C),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else ...[
-                              Row(
-                                children: [
-                                  // Cost Price (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _costPriceController,
-                                      label: 'Cost Price (₹)',
-                                      hintText: '0.00',
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      onChanged: (_) => setState(() {}),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Selling Price (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _sellingPriceController,
-                                      label: 'Selling Price / MRP (₹)',
-                                      hintText: '0.00',
-                                      isRequired: true,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                      onChanged: (_) => setState(() {}),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // GST Slab (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.dropdownField<double>(
-                                      label: 'GST Slab',
-                                      value: _selectedGst,
-                                      items: const [
-                                        DropdownMenuItem(value: 0.0, child: Text('0% (Exempt)')),
-                                        DropdownMenuItem(value: 5.0, child: Text('5% GST')),
-                                        DropdownMenuItem(value: 12.0, child: Text('12% GST')),
-                                        DropdownMenuItem(value: 18.0, child: Text('18% GST')),
-                                        DropdownMenuItem(value: 28.0, child: Text('28% Luxury')),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) setState(() => _selectedGst = val);
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Margin Pill Indicator (35px)
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          'Gross Margin',
-                                          style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF1F1F1F)),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          height: 40,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                                          decoration: BoxDecoration(
-                                            color: marginPercent > 0 ? const Color(0xFFF6FFED) : Colors.white,
-                                            border: Border.all(color: marginPercent > 0 ? const Color(0xFFB7EB8F) : const Color(0xFFD9D9D9), width: 1),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            '${marginPercent.toStringAsFixed(1)}% markup',
-                                            style: TextStyle(
-                                              fontFamily: 'Poppins',
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                              color: marginPercent > 0 ? const Color(0xFF389E0D) : const Color(0xFF8C8C8C),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 18),
+            // SECTION 3: Pricing & Margin
+            _buildSectionHeader('Pricing, Margin & GST Taxation'),
+            const SizedBox(height: 10),
 
-                            // SECTION 3: Stock Control
-                            _buildSectionHeader('Inventory & Stock Levels'),
-                            const SizedBox(height: 8),
+            Row(
+              children: [
+                // Cost Price (40px)
+                Expanded(
+                  child: ErpFormWidgets.textField(
+                    controller: _costPriceController,
+                    label: 'Cost Price (₹)',
+                    hintText: '0.00',
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // Selling Price (40px)
+                Expanded(
+                  child: ErpFormWidgets.textField(
+                    controller: _sellingPriceController,
+                    label: 'Selling Price / MRP (₹)',
+                    hintText: '0.00',
+                    isRequired: true,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
 
-                            if (isNarrow) ...[
-                              Row(
-                                children: [
-                                  // Opening Stock (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _stockController,
-                                      label: 'Current / Opening Stock',
-                                      hintText: '0',
-                                      keyboardType: TextInputType.number,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Reorder Level (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _reorderController,
-                                      label: 'Low Stock Alert Trigger',
-                                      hintText: '10',
-                                      keyboardType: TextInputType.number,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  // HSN Code (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _hsnController,
-                                      label: 'HSN / SAC Code',
-                                      hintText: 'e.g. 0901',
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Status Dropdown (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.dropdownField<bool>(
-                                      label: 'Status',
-                                      value: _isActive,
-                                      items: const [
-                                        DropdownMenuItem(value: true, child: Text('Active')),
-                                        DropdownMenuItem(value: false, child: Text('Inactive')),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) setState(() => _isActive = val);
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else ...[
-                              Row(
-                                children: [
-                                  // Opening Stock (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _stockController,
-                                      label: 'Current / Opening Stock',
-                                      hintText: '0',
-                                      keyboardType: TextInputType.number,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Reorder Level (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _reorderController,
-                                      label: 'Low Stock Alert Trigger',
-                                      hintText: '10',
-                                      keyboardType: TextInputType.number,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // HSN Code (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.textField(
-                                      controller: _hsnController,
-                                      label: 'HSN / SAC Code',
-                                      hintText: 'e.g. 0901',
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  // Status Dropdown (35px)
-                                  Expanded(
-                                    child: ErpFormWidgets.dropdownField<bool>(
-                                      label: 'Status',
-                                      value: _isActive,
-                                      items: const [
-                                        DropdownMenuItem(value: true, child: Text('Active')),
-                                        DropdownMenuItem(value: false, child: Text('Inactive')),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) setState(() => _isActive = val);
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
+            Row(
+              children: [
+                // GST Slab Dropdown (40px)
+                Expanded(
+                  child: ErpFormWidgets.dropdownField<double>(
+                    label: 'GST Slab',
+                    value: _selectedGst,
+                    items: const [
+                      DropdownMenuItem(value: 0.0, child: Text('0% (Exempt)')),
+                      DropdownMenuItem(value: 5.0, child: Text('5% GST')),
+                      DropdownMenuItem(value: 12.0, child: Text('12% GST')),
+                      DropdownMenuItem(value: 18.0, child: Text('18% GST')),
+                      DropdownMenuItem(value: 28.0, child: Text('28% Luxury')),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedGst = val);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // Live Margin & Profit Pill Indicator (40px)
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Gross Margin & Profit',
+                        style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF1F1F1F)),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        height: 40,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: marginPercent > 0 ? const Color(0xFFF6FFED) : (marginPercent < 0 ? const Color(0xFFFFF1F0) : Colors.white),
+                          border: Border.all(
+                            color: marginPercent > 0 ? const Color(0xFFB7EB8F) : (marginPercent < 0 ? const Color(0xFFFFA39E) : const Color(0xFFD9D9D9)),
+                            width: 1,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          marginPercent != 0
+                              ? '${marginPercent.toStringAsFixed(1)}% margin (₹${profit.toStringAsFixed(2)}) • ${markupPercent.toStringAsFixed(0)}% markup'
+                              : '0.0% margin (₹0.00)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: marginPercent > 0 ? const Color(0xFF389E0D) : (marginPercent < 0 ? const Color(0xFFCF1322) : const Color(0xFF8C8C8C)),
+                          ),
                         ),
                       ),
-                    );
-                  },
+                    ],
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 18),
+
+            // SECTION 4: Stock Control & Status
+            _buildSectionHeader('Inventory, Logistics & Status'),
+            const SizedBox(height: 10),
+
+            Row(
+              children: [
+                // Opening Stock
+                Expanded(
+                  child: ErpFormWidgets.textField(
+                    controller: _stockController,
+                    label: 'Current / Opening Stock',
+                    hintText: '0',
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // Reorder Level
+                Expanded(
+                  child: ErpFormWidgets.textField(
+                    controller: _reorderController,
+                    label: 'Low Stock Alert Trigger',
+                    hintText: '10',
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                // HSN Code
+                Expanded(
+                  child: ErpFormWidgets.textField(
+                    controller: _hsnController,
+                    label: 'HSN / SAC Code',
+                    hintText: 'e.g. 0901',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // Status Dropdown
+                Expanded(
+                  child: ErpFormWidgets.dropdownField<bool>(
+                    label: 'Status',
+                    value: _isActive,
+                    items: const [
+                      DropdownMenuItem(value: true, child: Text('Active')),
+                      DropdownMenuItem(value: false, child: Text('Inactive')),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) setState(() => _isActive = val);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
       actions: [
         ErpFormWidgets.outlinedButton(
           onPressed: () => Navigator.pop(context),
@@ -1329,9 +1230,9 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.pitchBlack : AppColors.canvas,
+          color: isSelected ? AppColors.pitchBlack : Colors.white,
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: isSelected ? AppColors.pitchBlack : AppColors.border),
+          border: Border.all(color: isSelected ? AppColors.pitchBlack : const Color(0xFFD9D9D9)),
         ),
         child: Text(
           label,
